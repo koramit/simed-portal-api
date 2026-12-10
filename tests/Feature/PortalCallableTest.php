@@ -2,6 +2,7 @@
 
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
 use Koramit\SiMEDPortalAPI\AdmissionWardAPI;
 use Koramit\SiMEDPortalAPI\ADUserAPI;
@@ -69,11 +70,38 @@ it('reports a Portal error status as ok: false', function () {
     expect((new PatientAPI)->getPatientWS(99))->ok->toBeFalse()->found->toBeFalse()->status->toBe(500);
 });
 
-it('retries connection errors, then reports 503', function () {
-    Http::fake(['*' => Http::failedConnection()]);
+it('retries a connection failure by what it means, then reports 503', function (?string $message, int $lookupAttempts, int $authenticateAttempts) {
+    Http::fake(['*' => Http::failedConnection($message)]);
 
     expect((new PatientAPI)->getPatientWS(99))->ok->toBeFalse()->status->toBe(503);
-    Http::assertSentCount(3);
+    Http::assertSentCount($lookupAttempts);
+
+    Http::fake(['*' => Http::failedConnection($message)]);
+
+    expect((new ADUserAPI)->authenticate('tester.sys', 'secret'))->ok->toBeFalse()->status->toBe(503);
+    Http::assertSentCount($authenticateAttempts);
+})->with([
+    'DNS failure' => [null, 3, 3],
+    'connection refused' => ['cURL error 7: Failed to connect to portal.test port 443', 3, 3],
+    'connect timeout' => ['cURL error 28: Connection timed out after 3001 milliseconds', 3, 3],
+    'TLS handshake timeout, once' => ['cURL error 28: SSL connection timeout', 2, 2],
+    'connection reset' => ['cURL error 56: Recv failure: Connection reset by peer', 3, 1],
+    'empty reply' => ['cURL error 52: Empty reply from server', 3, 1],
+    'no cURL error number' => ['Connection closed unexpectedly', 3, 1],
+    'transfer timeout' => ['cURL error 28: Operation timed out after 10001 milliseconds with 0 bytes received', 1, 1],
+    'certificate not trusted' => ['cURL error 60: SSL certificate problem: unable to get local issuer certificate', 1, 1],
+]);
+
+it('logs the recovery when a TLS handshake timeout is followed by a response', function () {
+    Log::spy();
+    Http::fake(['*' => Http::sequence()
+        ->pushFailedConnection('cURL error 28: SSL connection timeout')
+        ->push(portalFixture('patient-ws'))]);
+
+    expect((new PatientAPI)->getPatientWS(99))->ok->toBeTrue();
+    Log::shouldHaveReceived('info')->once()->withArgs(fn (string $message, array $context) => str_contains($message, 'restored')
+        && $context['retried_tls_timeout'] === true
+        && $context['status'] === 200);
 });
 
 it('does not retry a received response', function () {

@@ -36,12 +36,30 @@ Set at least the endpoint and the token in `.env`. All keys are under `config('s
 | `SIMED_PORTAL_VERIFY_SSL` | `verify_ssl` | `true` | TLS verification. `true` checks against the system CA store. A file path checks against that CA bundle (e.g. the hospital's internal CA). `false` turns verification off and is for local development only. `1`/`0`, `yes`/`no` and `on`/`off` are accepted. |
 | `SIMED_PORTAL_TIMEOUT` | `timeout` | `10` | Seconds to wait for a response. |
 | `SIMED_PORTAL_CONNECT_TIMEOUT` | `connect_timeout` | `3` | Seconds to wait for the connection. |
-| `SIMED_PORTAL_RETRY_TIMES` | `retry_times` | `3` | Total attempts on a connection error or timeout (`1` = no retry). A response that arrives, whatever its status, is never retried. The worst case per call is about `retry_times × timeout`. |
-| `SIMED_PORTAL_RETRY_DELAY_MS` | `retry_delay_ms` | `250` | Pause between attempts. |
+| `SIMED_PORTAL_RETRY_TIMES` | `retry_times` | `3` | Total attempts on a connection error (`1` = no retry). See [Retries](#retries) for what is retried. |
+| `SIMED_PORTAL_RETRY_DELAY_MS` | `retry_delay_ms` | `250` | Base pause between attempts (see [Retries](#retries)). |
 | `SIMED_PORTAL_TIMEZONE` | `timezone` | `Asia/Bangkok` | Timezone of the Portal's date strings that carry no offset (see [Dates and timezones](#dates-and-timezones)). |
 | `SIMED_PORTAL_SERVICE_FAILED_MESSAGE` | `service_failed_message` | `Service unavailable at the moment, please try again shortly.` | The `message` of every failed (`ok: false`) result. You can show it to users. |
 
 An empty `endpoint` or `token`, or a `verify_ssl` path that is not a readable file, throws `PortalNotConfiguredException` on the first call.
+
+### Retries
+
+Only a call that got **no HTTP response** is retried. A response that arrives, whatever its status, is final. The cURL error number in the failure decides:
+
+| Failure | Examples (cURL error) | Lookups | `authenticate` |
+|---|---|---|---|
+| Never reached the Portal | 5, 6 DNS; 7 refused; 28 connect or resolve timeout; 35 TLS negotiation | retried | retried |
+| TLS handshake timeout | 28 `SSL connection timeout` | retried **once** | retried **once** |
+| May have reached the Portal | 52 empty reply; 55 send failure; 56 connection reset; HTTP/2 stream errors; no cURL number | retried | **not retried** |
+| Transfer timeout | 28 `Operation timed out` | not retried | not retried |
+| Misconfiguration | 60, 51, 83, 90, 91 certificate; 98 client certificate; 97 proxy | not retried | not retried |
+| Any HTTP response | 4xx, 5xx | not retried | not retried |
+
+- Retried calls make up to `retry_times` attempts in all, pausing 2×, 6×, 18×… `retry_delay_ms` (500 ms, then 1.5 s with the default). A TLS handshake timeout pauses a random 1–2× `retry_delay_ms`, and once it has been retried nothing else is.
+- `authenticate` is not repeatable: if the connection breaks after the Portal may have received it, a retry could count a wrong password again towards the AD lockout.
+- A retry after a TLS handshake timeout that succeeds is logged with `Log::info` (request id, elapsed time).
+- A transfer timeout is not retried because the Portal may still be working on the request, and a retry would multiply the wait. The worst case per call is therefore about one `timeout`, or `retry_times × connect_timeout` plus the pauses.
 
 ## The result model
 
@@ -141,7 +159,7 @@ if ($result->ok && $result->found) {
 
 - `getUser($id)`: an all-digit `$id` is looked up as an `org_id`, anything else as a `login`.
 - `authenticate()`: a rejected login doesn't throw, so check `ok && found` before using `data`. Validate that `login` and `password` are present first, or the Portal's 422 throws.
-- Known Portal-side issue: when the AD service fails and the Portal falls back to the ALT service, and ALT answers 400, the Portal reports `found: true` with no `org_id`. `ADUserDto` then throws a `TypeError`.
+- Known Portal-side issue: when the AD service fails and the Portal falls back to the ALT service, and ALT answers 400, the Portal reports `found: true` with no `org_id`. `authenticate()` and `getUser()` return such a result as `ok: false` (a service failure) and log only the names of the missing fields.
 
 `ADUserDto`: `string $login`, `string $org_id`, `string $full_name`, `?string $full_name_en`, `?string $document_id`, `?int $position_id`, `?string $position_name`, `?int $division_id`, `?string $division_name`, `?string $department_name`, `?string $office_name`, `?string $email`, `int $password_expires_in_days`, `?string $remark`.
 

@@ -21,6 +21,19 @@ readonly class ADUserDto
         public ?string $remark,
     ) {}
 
+    /** Fields fromPortal() cannot build the DTO without. */
+    public const REQUIRED_FIELDS = ['login', 'org_id', 'full_name', 'password_expires_in_days'];
+
+    /**
+     * The required fields that are missing or null in a Portal payload.
+     *
+     * @return list<string>
+     */
+    public static function missingFields(array $data): array
+    {
+        return array_values(array_filter(self::REQUIRED_FIELDS, fn (string $field) => ! isset($data[$field])));
+    }
+
     /**
      * The Portal sends a different subset per path: a lookup by login has no full_name_en,
      * department_name, office_name or email, and the ALT authentication fallback only

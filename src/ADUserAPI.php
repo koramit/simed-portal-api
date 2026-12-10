@@ -19,11 +19,15 @@ class ADUserAPI
         return $this->makePost('user', $data);
     }
 
+    /**
+     * Not repeatable: if the connection breaks after the Portal may have received the request,
+     * a retry could count a wrong password again towards the AD lockout.
+     */
     public function authenticate(string $login, string $password): ResponseDto
     {
         return $this->makePost('authenticate', [
             'login' => $login,
             'password' => $password,
-        ]);
+        ], repeatable: false);
     }
 }

@@ -58,6 +58,17 @@ it('reports not found and failures without data', function (array $body, int $st
     'Portal error' => [['ok' => false, 'found' => false], 500, false],
 ]);
 
+it('reports a found AD user without required fields as a failure', function () {
+    // The Portal's ALT fallback answering 400: found, but no org_id.
+    Http::fake(['*' => Http::response(['ok' => true, 'found' => true, 'login' => 'tester.sys', 'full_name' => 'x', 'password_expires_in_days' => 0])]);
+
+    expect(SiMEDPortalUtil::authenticate('tester.sys', 'secret'))
+        ->ok->toBeFalse()
+        ->found->toBeFalse()
+        ->data->toBeNull()
+        ->message->toBe(config('simed-portal.service_failed_message'));
+});
+
 it('gets a visit bundle by VN', function () {
     Http::fake(['*/en' => Http::response(portalFixture('visit-bundle'))]);
 

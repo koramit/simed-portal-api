@@ -3,7 +3,6 @@
 namespace Koramit\SiMEDPortalAPI\Traits;
 
 use Exception;
-use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Http\Client\Pool;
 use Illuminate\Http\Client\Response;
@@ -12,22 +11,27 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
 use Koramit\SiMEDPortalAPI\DTOs\ResponseDto;
 use Koramit\SiMEDPortalAPI\Exceptions\PortalNotConfiguredException;
+use Koramit\SiMEDPortalAPI\Support\PortalRetry;
 use Throwable;
 
 trait PortalCallable
 {
-    protected function makePost(string $route, array $data): ResponseDto
+    /**
+     * @param  bool  $repeatable  false when the Portal must not receive the request twice (see PortalRetry)
+     */
+    protected function makePost(string $route, array $data, bool $repeatable = true): ResponseDto
     {
-        $request = $this->portalRequest(Http::createPendingRequest());
+        $retry = new PortalRetry($repeatable);
+        $request = $this->portalRequest(Http::createPendingRequest(), $retry);
         $url = $this->portalUrl($route);
 
         try {
             $response = $request->post($url, $this->normalisePayload($data));
         } catch (Exception $e) {
-            return $this->toResponseDto($route, $e);
+            return $this->toResponseDto($route, $e, $retry);
         }
 
-        return $this->toResponseDto($route, $response);
+        return $this->toResponseDto($route, $response, $retry);
     }
 
     /**
@@ -44,10 +48,13 @@ trait PortalCallable
         $this->portalToken();
         $this->portalVerify();
 
+        $retries = array_map(fn () => new PortalRetry, $calls);
+
         try {
-            $results = Http::pool(function (Pool $pool) use ($calls, $urls) {
+            $results = Http::pool(function (Pool $pool) use ($calls, $urls, $retries) {
                 foreach ($calls as $key => [, $data]) {
-                    $this->portalRequest($pool->as((string) $key))->post($urls[$key], $this->normalisePayload($data));
+                    $this->portalRequest($pool->as((string) $key), $retries[$key])
+                        ->post($urls[$key], $this->normalisePayload($data));
                 }
             });
         } catch (Exception $e) {
@@ -56,7 +63,7 @@ trait PortalCallable
 
         $dtos = [];
         foreach ($calls as $key => [$route]) {
-            $dtos[$key] = $this->toResponseDto($route, $results[$key] ?? null);
+            $dtos[$key] = $this->toResponseDto($route, $results[$key] ?? null, $retries[$key]);
         }
 
         return $dtos;
@@ -77,17 +84,16 @@ trait PortalCallable
         return $data;
     }
 
-    /** Apply the Portal token, timeouts, retries and TLS options to a request. */
-    protected function portalRequest(PendingRequest $request): PendingRequest
+    /** Apply the Portal token, timeouts, retry policy and TLS options to a request. */
+    protected function portalRequest(PendingRequest $request, PortalRetry $retry): PendingRequest
     {
-        // Retry only connection errors and timeouts; a received response (any status) is final.
         return $request->withToken($this->portalToken())
             ->timeout((float) config('simed-portal.timeout', 10))
             ->connectTimeout((float) config('simed-portal.connect_timeout', 3))
             ->retry(
                 max(1, (int) config('simed-portal.retry_times', 3)),
-                (int) config('simed-portal.retry_delay_ms', 250),
-                fn (Throwable $exception) => $exception instanceof ConnectionException,
+                $retry->delayMilliseconds(...),
+                $retry->shouldRetry(...),
                 throw: false,
             )
             ->withOptions(['verify' => $this->portalVerify()])
@@ -95,10 +101,16 @@ trait PortalCallable
     }
 
     /** Turn a Portal response, or the exception that replaced it, into a ResponseDto. */
-    protected function toResponseDto(string $route, Response|Throwable|null $response): ResponseDto
+    protected function toResponseDto(string $route, Response|Throwable|null $response, ?PortalRetry $retry = null): ResponseDto
     {
+        if ($response instanceof Response && $retry?->retriedTlsTimeout()) {
+            Log::info($route.'@portal connection restored after TLS handshake timeout', $retry->context() + [
+                'status' => $response->status(),
+            ]);
+        }
+
         if (! $response instanceof Response) {
-            Log::error($route.'@portal '.($response?->getMessage() ?? 'no response'));
+            Log::error($route.'@portal '.($response?->getMessage() ?? 'no response'), $retry?->context() ?? []);
 
             return new ResponseDto(
                 ok: false,
