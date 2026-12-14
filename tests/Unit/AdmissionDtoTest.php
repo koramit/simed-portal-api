@@ -14,7 +14,7 @@ describe('fromDSL', function () {
             ->status->toBe('finished')
             ->active->toBeFalse()
             ->discharge_status->toBe('Improved')
-            ->discharge_type->toBe('With approval')
+            ->discharge_type->toBe('With Approval')
             ->and($admission->admitted_at->toIso8601String())->toBe('2026-11-10T01:30:00+00:00')
             ->and($admission->discharged_at->toIso8601String())->toBe('2026-11-13T07:00:00+00:00');
     });
@@ -68,11 +68,11 @@ describe('fromDSL', function () {
 
         expect($locations)->toHaveCount(2)
             ->and($locations->map(fn (WardLocationDto $l) => [
-                $l->ward_code, $l->ward_name, $l->bed, $l->room, $l->start->toIso8601String(), $l->end->toIso8601String(),
+                $l->ehis_code, $l->ws_number, $l->ward_name, $l->bed, $l->room, $l->start->toIso8601String(), $l->end->toIso8601String(),
             ])->all())->toBe([
-                ['1218', 'อายุรศาสตร์หญิง 2', 'B05', 'R2', '2026-11-11T02:00:00+00:00', '2026-11-13T07:00:00+00:00'],
-                // two beds in ward 1216 merged: earliest start, latest end, latest bed
-                ['1216', 'อายุรศาสตร์ชาย 1', 'B14', 'R3', '2026-11-10T01:30:00+00:00', '2026-11-11T02:00:00+00:00'],
+                ['WD0218', null, 'อายุรศาสตร์หญิง 2', 'BD005', 'RM0002XX01', '2026-11-11T02:00:00+00:00', '2026-11-13T07:00:00+00:00'],
+                // two beds in ward WD0216 merged: earliest start, latest end, latest bed
+                ['WD0216', null, 'อายุรศาสตร์ชาย 1', 'BD014', 'RM0003XX01', '2026-11-10T01:30:00+00:00', '2026-11-11T02:00:00+00:00'],
             ]);
     });
 });
@@ -91,7 +91,11 @@ describe('fromWS', function () {
             ->discharge_practitioner->toBeNull()
             ->discharged_at->toBeNull()
             ->and($admission->admitted_at->toIso8601String())->toBe('2026-11-10T01:30:00+00:00')
-            ->and($admission->locations->sole()->ward_code)->toBe('1216');
+            ->and($admission->locations->sole())
+            ->ws_number->toBe(121)
+            ->ehis_code->toBeNull()
+            ->ward_name->toBe('อายุรศาสตร์ชาย 1')
+            ->ward_name_short->toBe('อายุรฯ ช.1');
     });
 
     it('marks a discharged WS admission finished', function () {
@@ -102,4 +106,35 @@ describe('fromWS', function () {
             ->active->toBeFalse()
             ->and($admission->discharged_at->toIso8601String())->toBe('2026-11-12T06:00:00+00:00');
     });
+
+    it('keeps the discharge texts as WS sends them', function () {
+        $admission = AdmissionDto::fromWS([
+            ...portalFixture('ws-admission'),
+            'discharged_at' => '2026-11-12 13:00:00',
+            'discharge_status' => 'IMPROVED',
+            'discharge_type' => 'WITH APPROVAL',
+        ]);
+
+        expect($admission)->discharge_status->toBe('IMPROVED')->discharge_type->toBe('WITH APPROVAL');
+    });
+
+    it('tolerates missing optional fields', function () {
+        $data = portalFixture('ws-admission');
+        unset($data['attending'], $data['discharged_at'], $data['discharge_status'], $data['discharge_type'], $data['ward_name_short']);
+
+        expect(AdmissionDto::fromWS($data))
+            ->active->toBeTrue()
+            ->attend_practitioner->toBeNull()
+            ->and(AdmissionDto::fromWS($data)->locations->sole()->ward_name_short)->toBeNull();
+    });
+
+    it('lists the required fields that are missing or not digits', function (array $changes, array $invalid) {
+        expect(AdmissionDto::invalidWSFields([...portalFixture('ws-admission'), ...$changes]))->toBe($invalid);
+    })->with([
+        'complete' => [[], []],
+        'null admitted_at' => [['admitted_at' => null], ['admitted_at']],
+        'empty ward name' => [['ward_name' => ''], ['ward_name']],
+        'ward number not digits' => [['ward_number' => 'WD0507'], ['ward_number']],
+        'numbers as integers' => [['hn' => 99, 'an' => 2, 'ward_number' => 121], []],
+    ]);
 });

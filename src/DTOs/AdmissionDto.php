@@ -110,13 +110,14 @@ readonly class AdmissionDto
                 }
 
                 $merged[$merged->count() - 1] = new WardLocationDto(
-                    ward_code: $location->ward_code,
                     ward_name: $location->ward_name,
+                    ws_number: $location->ws_number,
+                    ehis_code: $location->ehis_code,
+                    ward_name_short: $location->ward_name_short,
                     bed: $location->bed,
                     room: $location->room,
                     start: $previous->start,
                     end: $location->end,
-                    ward_name_short: $location->ward_name_short,
                 );
 
                 return $merged;
@@ -163,27 +164,43 @@ readonly class AdmissionDto
         return null;
     }
 
+    /** Fields fromWS() cannot build the DTO without; `hn`, `an` and `ward_number` must also be digits. */
+    public const REQUIRED_WS_FIELDS = ['hn', 'an', 'patient_name', 'admitted_at', 'ward_number', 'ward_name'];
+
+    /**
+     * The required fields of a WS payload that are missing, null, or (for the numbers) not digits.
+     *
+     * @return list<string>
+     */
+    public static function invalidWSFields(array $data): array
+    {
+        return array_values(array_filter(self::REQUIRED_WS_FIELDS, function (string $field) use ($data) {
+            if (! isset($data[$field]) || $data[$field] === '') {
+                return true;
+            }
+
+            return in_array($field, ['hn', 'an', 'ward_number'], true) && ! ctype_digit((string) $data[$field]);
+        }));
+    }
+
+    /**
+     * WS sends the ward's current name, also for an admission made before the ward was renamed.
+     */
     public static function fromWS(array $data): static
     {
-        $discharged = (bool) $data['discharged_at'];
+        $discharged = (bool) ($data['discharged_at'] ?? null);
 
         return new static(
             hn: $data['hn'],
             patient_name: $data['patient_name'],
             an: $data['an'],
             admitted_at: PortalDate::utc($data['admitted_at']),
-            locations: collect([
-                new WardLocationDto(
-                    ward_code: $data['ward_number'],
-                    ward_name: $data['ward_name'],
-                    ward_name_short: $data['ward_name_short'],
-                ),
-            ]),
+            locations: collect([WardLocationDto::fromWS($data)]),
             // WS reports a single doctor and not its role, so admit/discharge practitioners stay null.
-            attend_practitioner: $data['attending'],
-            discharged_at: PortalDate::utc($data['discharged_at']),
-            discharge_status: $data['discharge_status'],
-            discharge_type: $data['discharge_type'],
+            attend_practitioner: $data['attending'] ?? null,
+            discharged_at: PortalDate::utc($data['discharged_at'] ?? null),
+            discharge_status: $data['discharge_status'] ?? null,
+            discharge_type: $data['discharge_type'] ?? null,
             // WS has no status; use the FHIR values fromDSL gives for the same states.
             status: $discharged ? 'finished' : 'in-progress',
             active: ! $discharged,

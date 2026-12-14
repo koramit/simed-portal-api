@@ -16,6 +16,7 @@ use Koramit\SiMEDPortalAPI\PortalUtilManager;
  * @method static PortalResultDto getUser(string|int $id)
  * @method static PortalResultDto authenticate(string $login, string $password)
  * @method static PortalResultDto getAdmissionWS(string|int $an, bool $withSensitiveData = true)
+ * @method static PortalResultDto getPatientLatestAdmissionWS(string|int $hn, bool $withSensitiveData = true)
  * @method static PortalResultDto getAdmissionDSL(string|int $an)
  * @method static PortalResultDto getWardActiveAdmissions(string|int $wardNumber)
  * @method static PortalResultDto getActiveAdmissionWards()

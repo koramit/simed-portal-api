@@ -2,6 +2,7 @@
 
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use Koramit\SiMEDPortalAPI\DTOs\AdmissionDto;
 use Koramit\SiMEDPortalAPI\DTOs\AdmissionSummaryDto;
 use Koramit\SiMEDPortalAPI\DTOs\AdmissionWardSummaryDto;
@@ -27,6 +28,7 @@ it('returns typed single results', function (string $method, array $args, string
     'user' => ['getUser', ['tester.sys'], 'user', 'user-lookup', ADUserDto::class],
     'authenticate' => ['authenticate', ['tester.sys', 'secret'], 'authenticate', 'user-authenticated', ADUserDto::class],
     'admission WS' => ['getAdmissionWS', [2], 'adm/sd', 'ws-admission', AdmissionDto::class],
+    'latest admission WS' => ['getPatientLatestAdmissionWS', [99], 'pt/adm/lst/sd', 'ws-admission', AdmissionDto::class],
     'admission DSL' => ['getAdmissionDSL', [1], 'en', 'dsl-admission', AdmissionDto::class],
 ]);
 
@@ -80,6 +82,20 @@ it('reports a found patient without required fields as a failure', function (str
         ->data->toBeNull()
         ->message->toBe(config('simed-portal.service_failed_message'));
 })->with(['getPatientWS', 'getPatientDSL'])->with(['first_name', 'gender']);
+
+it('reports a found WS admission without required fields as a failure', function (string $method, string $field) {
+    Log::spy();
+    $body = portalFixture('ws-admission');
+    $body[$field] = null;
+    Http::fake(['*' => Http::response($body)]);
+
+    expect(SiMEDPortalUtil::$method('99'))
+        ->ok->toBeFalse()
+        ->found->toBeFalse()
+        ->data->toBeNull()
+        ->message->toBe(config('simed-portal.service_failed_message'));
+    Log::shouldHaveReceived('notice')->withArgs(fn (string $message) => str_ends_with($message, 'found an admission without valid '.$field));
+})->with(['getAdmissionWS', 'getPatientLatestAdmissionWS'])->with(['admitted_at', 'ward_number']);
 
 it('builds a patient whose optional fields are missing', function () {
     $body = array_intersect_key(portalFixture('patient-ws'), array_flip(['ok', 'found', ...PatientDto::REQUIRED_FIELDS]));

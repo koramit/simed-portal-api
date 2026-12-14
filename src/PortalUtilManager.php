@@ -100,10 +100,35 @@ class PortalUtilManager
     /** @return PortalResultDto<AdmissionDto> */
     public function getAdmissionWS(string|int $an, bool $withSensitiveData = true): PortalResultDto
     {
-        return $this->toResult(
-            (new AdmissionAPI)->getAdmissionWS($an, $withSensitiveData),
-            fn (array $data) => AdmissionDto::fromWS($data),
-        );
+        return $this->toAdmissionWSResult('adm', (new AdmissionAPI)->getAdmissionWS($an, $withSensitiveData));
+    }
+
+    /**
+     * The patient's latest admission, active or discharged.
+     *
+     * @return PortalResultDto<AdmissionDto>
+     */
+    public function getPatientLatestAdmissionWS(string|int $hn, bool $withSensitiveData = true): PortalResultDto
+    {
+        return $this->toAdmissionWSResult('pt/adm/lst', (new AdmissionAPI)->getPatientLatestAdmissionWS($hn, $withSensitiveData));
+    }
+
+    /**
+     * A "found" WS admission without the fields AdmissionDto requires is a Portal-side failure,
+     * not an admission: building the DTO would throw a TypeError in the host app. Report it as
+     * ok: false, logging only the field names.
+     *
+     * @return PortalResultDto<AdmissionDto>
+     */
+    protected function toAdmissionWSResult(string $route, ResponseDto $response): PortalResultDto
+    {
+        if ($response->ok && $response->found && ($invalid = AdmissionDto::invalidWSFields($response->data)) !== []) {
+            Log::notice($route.'@portal found an admission without valid '.implode(', ', $invalid));
+
+            return new PortalResultDto(false, false, config('simed-portal.service_failed_message'));
+        }
+
+        return $this->toResult($response, fn (array $data) => AdmissionDto::fromWS($data));
     }
 
     /** @return PortalResultDto<AdmissionDto> */

@@ -93,7 +93,7 @@
             "coding": [
               {
                 "code": "1",
-                "display": "With approval"
+                "display": "With Approval"
               }
             ]
           }
@@ -103,8 +103,8 @@
     "location": [
       {
         "location": {
-          "reference": "Location/B05-R2-1218",
-          "display": "เตียง 5-ห้อง 2-หอผู้ป่วยอายุรศาสตร์หญิง 2"
+          "reference": "Location/BD005-RM0002XX01-WD0218",
+          "display": "เตียง005-ห้อง0002XX01-หอผู้ป่วยอายุรศาสตร์หญิง 2"
         },
         "period": {
           "start": "2026-11-11T09:00:00+07:00",
@@ -113,8 +113,8 @@
       },
       {
         "location": {
-          "reference": "Location/B12-R3-1216",
-          "display": "เตียง 12-ห้อง 3-หอผู้ป่วยอายุรศาสตร์ชาย 1"
+          "reference": "Location/BD012-RM0003XX01-WD0216",
+          "display": "เตียง012-ห้อง0003XX01-หอผู้ป่วยอายุรศาสตร์ชาย 1"
         },
         "period": {
           "start": "2026-11-10T08:30:00+07:00",
@@ -123,8 +123,8 @@
       },
       {
         "location": {
-          "reference": "Location/B14-R3-1216",
-          "display": "เตียง 14-ห้อง 3-หอผู้ป่วยอายุรศาสตร์ชาย 1"
+          "reference": "Location/BD014-RM0003XX01-WD0216",
+          "display": "เตียง014-ห้อง0003XX01-หอผู้ป่วยอายุรศาสตร์ชาย 1"
         },
         "period": {
           "start": "2026-11-10T11:00:00+07:00",
@@ -133,8 +133,8 @@
       },
       {
         "location": {
-          "reference": "Location/B05-R2-1218",
-          "display": "เตียง 5-ห้อง 2-หอผู้ป่วยอายุรศาสตร์หญิง 2"
+          "reference": "Location/BD005-RM0002XX01-WD0218",
+          "display": "เตียง005-ห้อง0002XX01-หอผู้ป่วยอายุรศาสตร์หญิง 2"
         },
         "period": {
           "start": "2026-11-13T14:00:00+07:00",

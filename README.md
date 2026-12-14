@@ -126,6 +126,7 @@ Import the facade class `Koramit\SiMEDPortalAPI\Facades\SiMEDPortalUtil`, or use
 | `getUser(string\|int $id)` | `PortalResultDto` | `ADUserDto` | `user` |
 | `authenticate(string $login, string $password)` | `PortalResultDto` | `ADUserDto` | `authenticate` |
 | `getAdmissionWS(string\|int $an, bool $withSensitiveData = true)` | `PortalResultDto` | `AdmissionDto` | `adm[/sd]` |
+| `getPatientLatestAdmissionWS(string\|int $hn, bool $withSensitiveData = true)` | `PortalResultDto` | `AdmissionDto` | `pt/adm/lst[/sd]` |
 | `getAdmissionDSL(string\|int $an)` | `PortalResultDto` | `AdmissionDto` | `en` |
 | `getWardActiveAdmissions(string\|int $wardNumber)` | `PortalResultDto` | `Collection<int, AdmissionSummaryDto>` | `w/adm` |
 | `getActiveAdmissionWards()` | `PortalResultDto` | `Collection<int, AdmissionWardSummaryDto>` | `w/adm` |
@@ -190,7 +191,11 @@ The fields mean the same whichever source built the DTO:
 
 Clinical apps should read `attend_practitioner`.
 
-`WardLocationDto`: `string $ward_code`, `string $ward_name` (with the "หอผู้ป่วย" prefix removed), `?string $bed`, `?string $room`, `?Carbon $start`, `?Carbon $end`, `?string $ward_name_short` (WS only).
+`getPatientLatestAdmissionWS($hn)` returns the patient's latest admission, active or discharged, built like `getAdmissionWS`. A "found" WS admission without one of `AdmissionDto::REQUIRED_WS_FIELDS` (`hn`, `an`, `patient_name`, `admitted_at`, `ward_number`, `ward_name`), or whose `hn`, `an` or `ward_number` is not digits, comes back as `ok: false`, like a failure, and only the field names are logged. The other fields are optional and `null` when missing. `discharge_status` and `discharge_type` keep the text each source sends: WS sends `IMPROVED`, `WITH APPROVAL`; DSL sends `Improved`, `With Approval`.
+
+`WardLocationDto`: `string $ward_name` (with the "หอผู้ป่วย" prefix removed), `?int $ws_number`, `?string $ehis_code`, `?string $ward_name_short` (WS only), `?string $bed`, `?string $room`, `?Carbon $start`, `?Carbon $end`.
+
+The hospital keeps two ward masters with no shared key. For the same ward, WS sends `ward_number: "124"` and a name such as `นวมินทรฯ 17 ใต้`, while eHIS (DSL) sends `Location/BD011-RM1101XX49-WD0507` and `…หอผู้ป่วยนวมินทรบพิตรฯ 17 ใต้`. So each source fills only its own code: `ws_number` comes from WS only, `ehis_code` from DSL only. Neither the codes nor the names match across the two, so do not join WS and DSL wards. WS always sends a ward's current name, also for an admission made before the ward was renamed.
 
 ### Ward lists
 
@@ -258,7 +263,7 @@ The Portal checks the token's Sanctum abilities per route. A missing ability ret
 | `getPatientWS`, `getPatientDSL`, `PatientAPI::*` | `patient:data`, plus `patient:sensitive-data` for `/sd` |
 | `getAdmissionWS`, `AdmissionAPI::getAdmissionWS` / `getAdmissionEHIS` | `admission:data`, plus `patient:sensitive-data` for `/sd` |
 | `AdmissionAPI::getPatientAdmissionsWS` / `getPatientAdmissionsEHIS` | `patient:admissions`, plus `patient:sensitive-data` for `/sd` |
-| `AdmissionAPI::getPatientLatestAdmissionWS` / `getPatientLatestAdmissionEHIS` | `patient:recently-admission`, plus `patient:sensitive-data` for `/sd` |
+| `getPatientLatestAdmissionWS`, `AdmissionAPI::getPatientLatestAdmissionWS` / `getPatientLatestAdmissionEHIS` | `patient:recently-admission`, plus `patient:sensitive-data` for `/sd` |
 | `getAdmissionDSL`, `getPatientLatestEncounters`, `getVisitBundle`, `EncounterAPI::*`, `AdmissionAPI::*DSL` | `encounter:results` |
 | Ward lists, `AdmissionWardAPI::*` | `ward:admissions` |
 | `getUser` | `user:data` |
