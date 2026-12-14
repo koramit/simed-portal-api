@@ -148,6 +148,8 @@ $patient->alive;                    // bool
 
 WS (`getPatientWS`) and DSL (`getPatientDSL`) patients have the same shape. Only DSL can look up by `cid` or `passport`.
 
+A "found" patient without one of `PatientDto::REQUIRED_FIELDS` (`alive`, `hn`, `patient_name`, `title`, `first_name`, `last_name`, `gender`) comes back as `ok: false`, like a failure, and only the missing field names are logged. Optional fields the Portal leaves out are `null`.
+
 ### AD users
 
 ```php

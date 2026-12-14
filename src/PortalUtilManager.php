@@ -36,19 +36,31 @@ class PortalUtilManager
     /** @return PortalResultDto<PatientDto> */
     public function getPatientWS(string|int $hn, bool $withSensitiveData = true): PortalResultDto
     {
-        return $this->toResult(
-            (new PatientAPI)->getPatientWS($hn, $withSensitiveData),
-            fn (array $data) => PatientDto::fromWS($data),
-        );
+        return $this->toPatientResult('pt', (new PatientAPI)->getPatientWS($hn, $withSensitiveData));
     }
 
     /** @return PortalResultDto<PatientDto> */
     public function getPatientDSL(string $keyValue, string $keyName = 'hn', bool $withSensitiveData = true): PortalResultDto
     {
-        return $this->toResult(
-            (new PatientAPI)->getPatientDSL($keyValue, $keyName, raw: false, withSensitiveData: $withSensitiveData),
-            fn (array $data) => PatientDto::fromDSL($data),
-        );
+        return $this->toPatientResult('dsl/pt', (new PatientAPI)->getPatientDSL($keyValue, $keyName, raw: false, withSensitiveData: $withSensitiveData));
+    }
+
+    /**
+     * A "found" patient without the fields PatientDto requires is a Portal-side failure, not a
+     * patient: building the DTO would throw a TypeError in the host app. Report it as ok: false,
+     * logging only the missing field names.
+     *
+     * @return PortalResultDto<PatientDto>
+     */
+    protected function toPatientResult(string $route, ResponseDto $response): PortalResultDto
+    {
+        if ($response->ok && $response->found && ($missing = PatientDto::missingFields($response->data)) !== []) {
+            Log::notice($route.'@portal found a patient without '.implode(', ', $missing));
+
+            return new PortalResultDto(false, false, config('simed-portal.service_failed_message'));
+        }
+
+        return $this->toResult($response, fn (array $data) => PatientDto::fromDSL($data));
     }
 
     /** @return PortalResultDto<ADUserDto> */

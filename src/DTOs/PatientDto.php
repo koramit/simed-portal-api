@@ -34,6 +34,19 @@ readonly class PatientDto
         public array $photo = [],
     ) {}
 
+    /** Fields fromDSL() cannot build the DTO without. */
+    public const REQUIRED_FIELDS = ['alive', 'hn', 'patient_name', 'title', 'first_name', 'last_name', 'gender'];
+
+    /**
+     * The required fields that are missing or null in a Portal payload.
+     *
+     * @return list<string>
+     */
+    public static function missingFields(array $data): array
+    {
+        return array_values(array_filter(self::REQUIRED_FIELDS, fn (string $field) => ! isset($data[$field])));
+    }
+
     public static function fromDSL(array $data): static
     {
         return new static(
@@ -43,23 +56,23 @@ readonly class PatientDto
             $data['patient_name'],
             $data['title'],
             $data['first_name'],
-            $data['middle_name'],
+            $data['middle_name'] ?? null,
             $data['last_name'],
-            $data['document_id'],
-            PortalDate::date($data['dob']),
+            $data['document_id'] ?? null,
+            PortalDate::date($data['dob'] ?? null),
             $data['gender'],
-            $data['race'],
-            $data['nation'],
-            $data['tel_no'],
-            $data['spouse'],
-            $data['address'],
-            $data['subdistrict'],
-            $data['district'],
-            $data['postcode'],
-            $data['province'],
-            $data['insurance_name'],
-            $data['marital_status'],
-            $data['alternative_contact'],
+            $data['race'] ?? null,
+            $data['nation'] ?? null,
+            $data['tel_no'] ?? null,
+            $data['spouse'] ?? null,
+            $data['address'] ?? null,
+            $data['subdistrict'] ?? null,
+            $data['district'] ?? null,
+            $data['postcode'] ?? null,
+            $data['province'] ?? null,
+            $data['insurance_name'] ?? null,
+            $data['marital_status'] ?? null,
+            $data['alternative_contact'] ?? null,
             $data['photo'] ?? [],
         );
     }

@@ -69,6 +69,28 @@ it('reports a found AD user without required fields as a failure', function () {
         ->message->toBe(config('simed-portal.service_failed_message'));
 });
 
+it('reports a found patient without required fields as a failure', function (string $method, string $field) {
+    $body = portalFixture('patient-ws');
+    $body[$field] = null;
+    Http::fake(['*' => Http::response($body)]);
+
+    expect(SiMEDPortalUtil::$method('99'))
+        ->ok->toBeFalse()
+        ->found->toBeFalse()
+        ->data->toBeNull()
+        ->message->toBe(config('simed-portal.service_failed_message'));
+})->with(['getPatientWS', 'getPatientDSL'])->with(['first_name', 'gender']);
+
+it('builds a patient whose optional fields are missing', function () {
+    $body = array_intersect_key(portalFixture('patient-ws'), array_flip(['ok', 'found', ...PatientDto::REQUIRED_FIELDS]));
+    Http::fake(['*' => Http::response($body)]);
+
+    expect(SiMEDPortalUtil::getPatientWS(99)->data)
+        ->toBeInstanceOf(PatientDto::class)
+        ->dob->toBeNull()
+        ->tel_no->toBeNull();
+});
+
 it('gets a visit bundle by VN', function () {
     Http::fake(['*/en' => Http::response(portalFixture('visit-bundle'))]);
 
