@@ -133,6 +133,7 @@ Import the facade class `Koramit\SiMEDPortalAPI\Facades\SiMEDPortalUtil`, or use
 | `getDischargedAdmissions(string\|int $wardNumber, string $beginDate, ?string $endDate = null)` | `PortalResultDto` | `Collection<int, AdmissionSummaryDto>` | `adm/dc` |
 | `getDischargedAdmissionWards(string $beginDate, ?string $endDate = null)` | `PortalResultDto` | `Collection<int, AdmissionWardSummaryDto>` | `adm/dc` |
 | `getPatientLatestEncounters(string\|int $hn)` | `LatestEncountersDto` | (see below) | `en` ×2, concurrent |
+| `getPatientLatestVisit(string\|int $hn)` | `PortalResultDto` | `VisitDto` | `en` |
 | `getVisitBundle(string\|int $vn)` | `VisitBundleDto` | (see below) | `en` |
 
 ### Patients
@@ -227,10 +228,16 @@ $latest->message;   // set when ok is false
 $latest->admission; // ?AdmissionDto, newest IPD admission (DSL)
 $latest->visit;     // ?VisitDto, newest OPD visit with its clinic encounters
 
+$result = SiMEDPortalUtil::getPatientLatestVisit('12345678'); // PortalResultDto
+$result->data;      // ?VisitDto, the same newest OPD visit in a single call
+
 $bundle = SiMEDPortalUtil::getVisitBundle('12345');   // VisitBundleDto {ok, found, message, ?visit}
 ```
 
 - `getPatientLatestEncounters` runs both FHIR searches (class `IMP` and `AMB`, sorted `-date`, 1 result) concurrently with `Http::pool()`. A `null` `admission` or `visit` means "none" only when `ok` is `true`.
+- `getPatientLatestVisit` runs only the `AMB` search and returns the latest visit, active or finished. Use it when the admission is not needed, or comes from WS.
+  - A "found" visit comes back as `ok: false`, like a failure, when it lacks its VN, HN, patient name, start or status, when one of its clinic encounters lacks its id, start or status, or when the clinic encounters come without their visit. Only the field names are logged.
+  - The other two methods don't check this: `getPatientLatestEncounters` and `getVisitBundle` throw when one of those fields is missing.
 - `getVisitBundle` searches by VN. A bundle without a parent visit counts as `found: false`.
 
 `VisitDto`: `string $vn`, `string $hn`, `string $patient_name`, `Carbon $start`, `?Carbon $end`, `?string $type`, `string $status`, `bool $active`, `Collection<EncounterItemDto> $items` (the clinic encounters, sorted by start).
@@ -264,7 +271,7 @@ The Portal checks the token's Sanctum abilities per route. A missing ability ret
 | `getAdmissionWS`, `AdmissionAPI::getAdmissionWS` / `getAdmissionEHIS` | `admission:data`, plus `patient:sensitive-data` for `/sd` |
 | `AdmissionAPI::getPatientAdmissionsWS` / `getPatientAdmissionsEHIS` | `patient:admissions`, plus `patient:sensitive-data` for `/sd` |
 | `getPatientLatestAdmissionWS`, `AdmissionAPI::getPatientLatestAdmissionWS` / `getPatientLatestAdmissionEHIS` | `patient:recently-admission`, plus `patient:sensitive-data` for `/sd` |
-| `getAdmissionDSL`, `getPatientLatestEncounters`, `getVisitBundle`, `EncounterAPI::*`, `AdmissionAPI::*DSL` | `encounter:results` |
+| `getAdmissionDSL`, `getPatientLatestEncounters`, `getPatientLatestVisit`, `getVisitBundle`, `EncounterAPI::*`, `AdmissionAPI::*DSL` | `encounter:results` |
 | Ward lists, `AdmissionWardAPI::*` | `ward:admissions` |
 | `getUser` | `user:data` |
 | `authenticate` | `user:authenticate` |

@@ -10,6 +10,7 @@ use Koramit\SiMEDPortalAPI\PortalUtilManager;
 
 /**
  * @method static LatestEncountersDto getPatientLatestEncounters(string|int $hn)
+ * @method static PortalResultDto getPatientLatestVisit(string|int $hn)
  * @method static VisitBundleDto getVisitBundle(string|int $vn)
  * @method static PortalResultDto getPatientWS(string|int $hn, bool $withSensitiveData = true)
  * @method static PortalResultDto getPatientDSL(string $keyValue, string $keyName = 'hn', bool $withSensitiveData = true)

@@ -13,6 +13,7 @@ use Koramit\SiMEDPortalAPI\DTOs\PatientDto;
 use Koramit\SiMEDPortalAPI\DTOs\PortalResultDto;
 use Koramit\SiMEDPortalAPI\DTOs\ResponseDto;
 use Koramit\SiMEDPortalAPI\DTOs\VisitBundleDto;
+use Koramit\SiMEDPortalAPI\DTOs\VisitDto;
 use Koramit\SiMEDPortalAPI\Utils\LatestEncounters;
 use Koramit\SiMEDPortalAPI\Utils\VisitBundle;
 
@@ -26,6 +27,84 @@ class PortalUtilManager
     public function getPatientLatestEncounters(string|int $hn): LatestEncountersDto
     {
         return app(LatestEncounters::class)($hn);
+    }
+
+    /**
+     * The patient's latest OPD or ER visit, active or finished, with its clinic encounters:
+     * the visit half of getPatientLatestEncounters() in a single call.
+     *
+     * @return PortalResultDto<VisitDto>
+     */
+    public function getPatientLatestVisit(string|int $hn): PortalResultDto
+    {
+        return $this->toVisitResult('en', (new EncounterAPI)->getEncounter(request: [
+            'subject' => 'HN'.$hn,
+            'class' => 'AMB',
+            '_maxresults' => 1,
+            '_sort' => '-date',
+        ]));
+    }
+
+    /**
+     * A "found" visit without the fields VisitDto requires is a Portal-side failure, not a visit:
+     * building the DTO would throw in the host app. Report it as ok: false, logging only the field
+     * names. A found bundle without any entry counts as not found.
+     *
+     * @return PortalResultDto<VisitDto>
+     */
+    protected function toVisitResult(string $route, ResponseDto $response): PortalResultDto
+    {
+        if ($response->ok && $response->found) {
+            $entries = $response->data['response']['entry'] ?? [];
+
+            if ($entries === []) {
+                return new PortalResultDto(true, false, $response->message);
+            }
+
+            if (($missing = $this->missingVisitFields($entries)) !== []) {
+                Log::notice($route.'@portal found a visit without '.implode(', ', $missing));
+
+                return new PortalResultDto(false, false, config('simed-portal.service_failed_message'));
+            }
+        }
+
+        return $this->toResult($response, fn (array $data) => VisitDto::fromFHIRBundle($data));
+    }
+
+    /**
+     * The fields VisitDto::fromFHIRBundle() cannot do without that are missing, null or empty.
+     * Those of a clinic encounter are prefixed with `items.`.
+     *
+     * @param  array<int, array>  $entries
+     * @return list<string>
+     */
+    protected function missingVisitFields(array $entries): array
+    {
+        [$items, $parents] = collect($entries)->partition(fn (array $entry) => isset($entry['resource']['partOf']));
+
+        if ($parents->isEmpty()) {
+            return ['a parent visit'];
+        }
+
+        $itemPaths = ['items.id' => 'id', 'items.start' => 'period.start', 'items.status' => 'status'];
+        $visitPaths = [
+            'vn' => 'id',
+            'hn' => 'subject.identifier.value',
+            'patient_name' => 'subject.display',
+            'start' => 'period.start',
+            'status' => 'status',
+        ];
+        $missingIn = fn (array $entry, array $paths): array => array_keys(
+            array_filter($paths, fn (string $path) => in_array(data_get($entry, 'resource.'.$path), [null, ''], true))
+        );
+
+        return $items
+            ->flatMap(fn (array $item) => $missingIn($item, $itemPaths))
+            ->prepend($missingIn($parents->first(), $visitPaths))
+            ->flatten()
+            ->unique()
+            ->values()
+            ->all();
     }
 
     public function getVisitBundle(string|int $vn): VisitBundleDto

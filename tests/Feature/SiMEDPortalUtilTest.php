@@ -117,6 +117,92 @@ it('gets a visit bundle by VN', function () {
     Http::assertSent(fn (Request $r) => $r['request']['identifier'] === 'http://si.mahidol.ac.th/mrs/out_patient_visit/vn|VN0000001');
 });
 
+it('gets the latest visit of a patient in one call', function (string $fixture, string $vn, bool $active, int $items) {
+    Http::fake(['*/en' => Http::response(portalFixture($fixture))]);
+
+    $result = SiMEDPortalUtil::getPatientLatestVisit('00000099');
+
+    expect($result)->ok->toBeTrue()->found->toBeTrue()
+        ->and($result->data)->toBeInstanceOf(VisitDto::class)
+        ->vn->toBe($vn)
+        ->hn->toBe('00000099')
+        ->active->toBe($active)
+        ->items->toHaveCount($items);
+    Http::assertSentCount(1);
+    Http::assertSent(fn (Request $r) => $r->data() === ['request' => [
+        'subject' => 'HN00000099', 'class' => 'AMB', '_maxresults' => 1, '_sort' => '-date',
+    ]]);
+})->with([
+    'finished' => ['visit-bundle', 'VN0000001', false, 3],
+    'active' => ['visit-bundle-active', 'VN0000002', true, 1],
+]);
+
+it('gets a latest visit that has no clinic encounter yet', function () {
+    $body = portalFixture('visit-bundle-active');
+    array_splice($body['response']['entry'], 1);
+    Http::fake(['*/en' => Http::response($body)]);
+
+    expect(SiMEDPortalUtil::getPatientLatestVisit('99'))
+        ->ok->toBeTrue()
+        ->found->toBeTrue()
+        ->data->items->toBeEmpty();
+});
+
+it('reports no latest visit, or a failed search, without data', function (array $body, int $status, bool $ok) {
+    Http::fake(['*/en' => Http::response($body, $status)]);
+
+    expect(SiMEDPortalUtil::getPatientLatestVisit('99'))->ok->toBe($ok)->found->toBeFalse()->data->toBeNull();
+})->with([
+    'not found' => [['ok' => true, 'found' => false], 200, true],
+    'found, but an empty bundle' => [['ok' => true, 'found' => true, 'response' => ['entry' => []]], 200, true],
+    'Portal error' => [['ok' => false, 'found' => false], 500, false],
+]);
+
+it('reports a found visit without required fields as a failure', function (int $entry, string $path, ?string $value, string $field) {
+    Log::spy();
+    $body = portalFixture('visit-bundle');
+    data_set($body, "response.entry.$entry.resource.$path", $value);
+    Http::fake(['*/en' => Http::response($body)]);
+
+    expect(SiMEDPortalUtil::getPatientLatestVisit('99'))
+        ->ok->toBeFalse()
+        ->found->toBeFalse()
+        ->data->toBeNull()
+        ->message->toBe(config('simed-portal.service_failed_message'));
+    Log::shouldHaveReceived('notice')->once()->with('en@portal found a visit without '.$field);
+})->with([
+    'VN' => [0, 'id', null, 'vn'],
+    'HN' => [0, 'subject.identifier.value', null, 'hn'],
+    'empty HN' => [0, 'subject.identifier.value', '', 'hn'],
+    'patient name' => [0, 'subject.display', null, 'patient_name'],
+    'start' => [0, 'period.start', null, 'start'],
+    'status' => [0, 'status', null, 'status'],
+    'clinic encounter id' => [2, 'id', null, 'items.id'],
+    'clinic encounter start' => [2, 'period.start', null, 'items.start'],
+    'clinic encounter status' => [2, 'status', null, 'items.status'],
+]);
+
+it('names every missing field of a found visit once', function () {
+    Log::spy();
+    $body = portalFixture('visit-bundle');
+    unset($body['response']['entry'][0]['resource']['subject']);
+    unset($body['response']['entry'][1]['resource']['status'], $body['response']['entry'][2]['resource']['status']);
+    Http::fake(['*/en' => Http::response($body)]);
+
+    expect(SiMEDPortalUtil::getPatientLatestVisit('99')->ok)->toBeFalse();
+    Log::shouldHaveReceived('notice')->once()->with('en@portal found a visit without hn, patient_name, items.status');
+});
+
+it('reports clinic encounters without their visit as a failure', function () {
+    Log::spy();
+    $body = portalFixture('visit-bundle');
+    array_shift($body['response']['entry']);
+    Http::fake(['*/en' => Http::response($body)]);
+
+    expect(SiMEDPortalUtil::getPatientLatestVisit('99'))->ok->toBeFalse()->found->toBeFalse()->data->toBeNull();
+    Log::shouldHaveReceived('notice')->once()->with('en@portal found a visit without a parent visit');
+});
+
 it('gets the latest admission and visit together', function () {
     Http::fake(['*/en' => fn (Request $r) => Http::response(
         $r['request']['class'] === 'IMP' ? ipdSearch() : portalFixture('visit-bundle')
